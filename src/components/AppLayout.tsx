@@ -1,3 +1,4 @@
+import { PackageAttentionBadge } from "@/components/departments/PackageAttention";
 import { PACKAGE_READ_ROLES } from "@contracts/department-packages";
 import { Outlet, NavLink, useLocation } from "react-router";
 import { useAuth } from "@/hooks/useAuth";
@@ -27,7 +28,7 @@ export function AppLayout() {
   ];
   const canReport = role && ["super_admin", "admin", "logistics_officer", "viewer"].includes(role);
   const canTransfer = role && TRANSFER_ROLES.some(allowed => allowed === role);
-  const title = location.pathname.startsWith("/transfers") ? "Branch transfers" : location.pathname.startsWith("/documents") ? "Documents" : location.pathname.startsWith("/reports") ? "Reports" : tabs.find(t => t.path !== "/" && location.pathname.startsWith(t.path))?.label ?? "Overview";
+  const title = location.pathname.startsWith("/department-packages") ? "Department packages" : location.pathname.startsWith("/transfers") ? "Branch transfers" : location.pathname.startsWith("/documents") ? "Documents" : location.pathname.startsWith("/reports") ? "Reports" : tabs.find(t => t.path !== "/" && location.pathname.startsWith(t.path))?.label ?? "Overview";
   const initials = user?.name.split(" ").map(part => part[0]).slice(0, 2).join("") ?? "";
   const roleLabel = ROLE_LABELS[role as keyof typeof ROLE_LABELS] ?? role;
 
@@ -39,9 +40,9 @@ export function AppLayout() {
         <NavLink to="/" className="workspace-brand" aria-label="KEDI overview"><img src="/kedi-logo.png" alt="KEDI Healthcare" /><span>LOGISTICS WORKSPACE</span></NavLink>
         <p className="workspace-nav-label">WORKSPACE</p>
         <nav aria-label="Desktop navigation">
-          {tabs.map(tab => <NavLink key={tab.path} to={tab.path} end={tab.path === "/"} className={({ isActive }) => `workspace-nav-link ${isActive ? "active" : ""}`}><tab.icon size={19} /><span>{tab.label}</span></NavLink>)}
+          {tabs.map(tab => <NavLink key={tab.path} to={tab.path} end={tab.path === "/"} className={({ isActive }) => `workspace-nav-link ${isActive ? "active" : ""}`}><tab.icon size={19} /><span>{tab.label}</span>{tab.path === "/department-packages" && <PackageAttentionBadge />}</NavLink>)}
           {!isDepartment && <NavLink to="/documents" className={({ isActive }) => `workspace-nav-link ${isActive ? "active" : ""}`}><FolderLock size={19} /><span>Documents</span></NavLink>}
-          {packageAccess && !isDepartment && <NavLink to="/department-packages" className={({isActive})=>`workspace-nav-link ${isActive?"active":""}`}><Package size={19}/><span>Department packages</span></NavLink>}
+          {packageAccess && !isDepartment && <NavLink to="/department-packages" className={({isActive})=>`workspace-nav-link ${isActive?"active":""}`}><Package size={19}/><span>Department packages</span><PackageAttentionBadge /></NavLink>}
           {canTransfer && <NavLink to="/transfers" className={({ isActive }) => `workspace-nav-link ${isActive ? "active" : ""}`}><ArrowLeftRight size={19} /><span>Branch transfers</span></NavLink>}
           {canReport && <NavLink to="/reports" className={({ isActive }) => `workspace-nav-link ${isActive ? "active" : ""}`}><BarChart3 size={19} /><span>Reports</span></NavLink>}
         </nav>
@@ -56,10 +57,10 @@ export function AppLayout() {
           <div className="workspace-breadcrumb">Workspace <span>/</span><strong>{title}</strong></div>
           <div className="workspace-header-actions"><span className="workspace-role">{roleLabel}</span>{!isDepartment && <NavLink to="/notifications" className="workspace-notifications" aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}><Bell size={21} />{unreadCount > 0 && <span>{unreadCount > 9 ? "9+" : unreadCount}</span>}</NavLink>}<NavLink to="/profile" className="workspace-avatar" aria-label="Your profile">{initials}</NavLink></div>
         </header>
-      {!isDepartment && <nav className="ops-mobile-shortcuts" aria-label="Operations workspaces">{packageAccess && <NavLink to="/department-packages"><Package size={16}/> Department packages</NavLink>}<NavLink to="/documents"><FolderLock size={16} /> Documents</NavLink>{canTransfer && <NavLink to="/transfers"><ArrowLeftRight size={16} /> Branch transfers</NavLink>}</nav>}
+      {!isDepartment && <nav className="ops-mobile-shortcuts" aria-label="Operations workspaces">{packageAccess && <NavLink to="/department-packages"><Package size={16}/> Department packages <PackageAttentionBadge /></NavLink>}<NavLink to="/documents"><FolderLock size={16} /> Documents</NavLink>{canTransfer && <NavLink to="/transfers"><ArrowLeftRight size={16} /> Branch transfers</NavLink>}</nav>}
         <main id="workspace-content" tabIndex={-1} className="workspace-content"><Outlet /></main>
       </div>
-      <nav className="workspace-mobile-nav" aria-label="Mobile navigation">{tabs.map(tab => <NavLink key={tab.path} to={tab.path} end={tab.path === "/"} className={({ isActive }) => isActive ? "active" : ""}><tab.icon size={21} /><span>{tab.label}</span></NavLink>)}</nav>
+      <nav className="workspace-mobile-nav" aria-label="Mobile navigation">{tabs.map(tab => <NavLink key={tab.path} to={tab.path} end={tab.path === "/"} className={({ isActive }) => isActive ? "active" : ""}><tab.icon size={21} /><span>{tab.label}</span>{tab.path === "/department-packages" && <PackageAttentionBadge />}</NavLink>)}</nav>
     </div>
   );
 }
