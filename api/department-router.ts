@@ -299,6 +299,43 @@ export const departmentRouter = createRouter({
         return { success: true };
       });
     }),
+  attention: feature.query(async ({ ctx }) => {
+    const conditions = [
+      notDeleted,
+      isNull(requests.cancelledAt),
+      isNull(packages.receivedBranchAt),
+    ];
+    if (ctx.user.role === "department_staff")
+      conditions.push(
+        eq(requests.departmentId, (await membership(ctx.user.id)).id)
+      );
+    if (ctx.user.role === "branch_manager") {
+      if (!ctx.user.branchId)
+        return {
+          total: 0,
+          awaitingOffice: 0,
+          awaitingShipment: 0,
+          awaitingBranch: 0,
+        };
+      conditions.push(eq(requests.destBranchId, ctx.user.branchId));
+    }
+    const [row] = await getDb()
+      .select({
+        total: sql<number>`count(*)`,
+        awaitingOffice: sql<number>`coalesce(sum(case when ${packages.shipmentId} is null and ${packages.receivedOfficeAt} is null then 1 else 0 end), 0)`,
+        awaitingShipment: sql<number>`coalesce(sum(case when ${packages.shipmentId} is null and ${packages.receivedOfficeAt} is not null then 1 else 0 end), 0)`,
+        awaitingBranch: sql<number>`coalesce(sum(case when ${packages.shipmentId} is not null then 1 else 0 end), 0)`,
+      })
+      .from(packages)
+      .innerJoin(requests, eq(requests.id, packages.requestId))
+      .where(and(...conditions));
+    return {
+      total: Number(row.total),
+      awaitingOffice: Number(row.awaitingOffice),
+      awaitingShipment: Number(row.awaitingShipment),
+      awaitingBranch: Number(row.awaitingBranch),
+    };
+  }),
   list: feature
     .input(
       z
@@ -501,23 +538,19 @@ export const departmentRouter = createRouter({
           .set({ cancelledAt: r.cancelledAt ?? new Date() })
           .where(eq(requests.id, r.id));
         for (const p of ps)
-          await tx
-            .insert(events)
-            .values({
-              packageId: p.id,
-              actorId: ctx.user.id,
-              action: "deleted",
-              note: input.reason,
-            });
-        await tx
-          .insert(activityLog)
-          .values({
-            userId: ctx.user.id,
-            action: "delete_department_request",
-            entityType: "department_request",
-            entityId: r.id,
-            details: { reason: input.reason },
+          await tx.insert(events).values({
+            packageId: p.id,
+            actorId: ctx.user.id,
+            action: "deleted",
+            note: input.reason,
           });
+        await tx.insert(activityLog).values({
+          userId: ctx.user.id,
+          action: "delete_department_request",
+          entityType: "department_request",
+          entityId: r.id,
+          details: { reason: input.reason },
+        });
         return { success: true };
       });
     }),

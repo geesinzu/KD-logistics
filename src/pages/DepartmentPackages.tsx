@@ -1,3 +1,4 @@
+import { PackageAttentionCallout } from "@/components/departments/PackageAttention";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
@@ -60,6 +61,7 @@ function Workspace() {
           )}
         </div>
       </header>
+      <PackageAttentionCallout />
       {context.error && (
         <p role="alert" className="text-red-700">
           {context.error.message}
