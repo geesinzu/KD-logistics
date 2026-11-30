@@ -108,18 +108,18 @@ describe.skipIf(!url)("department package workflow on isolated MySQL", () => {
       .create({ destBranchId: branch, departmentPackageIds: ids });
   it("counts pending physical packages across pages, scopes users and excludes terminal records", async () => {
     const r = await request(3);
-    expect(await api().attention()).toEqual({ total: 3, awaitingOffice: 3, awaitingShipment: 0, awaitingBranch: 0 });
+    expect(await api().attention()).toEqual({ total: 1, physicalPackages: 3, awaitingOffice: 3, awaitingShipment: 0, awaitingBranch: 0 });
     await db.query("UPDATE department_packages SET received_office_at=NOW() WHERE id=?", [r.packages[0].id]);
     await include([r.packages[0].id]);
-    expect(await api().attention()).toEqual({ total: 3, awaitingOffice: 2, awaitingShipment: 0, awaitingBranch: 1 });
+    expect(await api().attention()).toEqual({ total: 1, physicalPackages: 3, awaitingOffice: 2, awaitingShipment: 0, awaitingBranch: 1 });
     await db.query("UPDATE department_packages SET received_branch_at=NOW() WHERE id=?", [r.packages[0].id]);
     await db.query("UPDATE department_packages SET received_office_at=NOW() WHERE id=?", [r.packages[1].id]);
-    expect(await api().attention()).toEqual({ total: 2, awaitingOffice: 1, awaitingShipment: 1, awaitingBranch: 0 });
-    expect((await api("branch_manager", 7, 2).attention()).total).toBe(2);
+    expect(await api().attention()).toEqual({ total: 1, physicalPackages: 2, awaitingOffice: 1, awaitingShipment: 1, awaitingBranch: 0 });
+    expect((await api("branch_manager", 7, 2).attention()).total).toBe(1);
     expect((await api("branch_manager", 8, 3).attention()).total).toBe(0);
     expect((await api("branch_manager", 7).attention()).total).toBe(0);
     expect((await api("department_staff", 3).attention()).total).toBe(0);
-    expect((await api("department_staff", 2).attention()).total).toBe(2);
+    expect((await api("department_staff", 2).attention()).total).toBe(1);
     await expect(api("driver", 4).attention()).rejects.toMatchObject({ code: "FORBIDDEN" });
     const cancelled = await request(1);
     await api("department_staff", 2).cancel({ requestId: cancelled.id });
@@ -129,7 +129,22 @@ describe.skipIf(!url)("department package workflow on isolated MySQL", () => {
     await db.query("UPDATE department_requests SET cancelled_at=NULL WHERE id=?", [removed.id]);
     for (let n = 0; n < 31; n++) await request(1);
     expect((await api().list({ search: "", page: 1 })).length).toBe(30);
-    expect((await api().attention()).total).toBe(33);
+    expect((await api().attention()).total).toBe(32);
+    expect((await api().attention()).physicalPackages).toBe(33);
+  });
+  it("shows five requests with seven packages after two requests are deleted", async () => {
+    for (const count of [2, 2, 1, 1, 1]) await request(count);
+    const firstDeleted = await request(1);
+    const secondDeleted = await request(1);
+    expect((await api().attention()).total).toBe(7);
+    expect((await api().attention()).physicalPackages).toBe(9);
+    for (const removed of [firstDeleted, secondDeleted])
+      await api().deleteRequest({ requestId: removed.id, reason: "Duplicate package request" });
+    expect(await api().attention()).toEqual({ total: 5, physicalPackages: 7, awaitingOffice: 7, awaitingShipment: 0, awaitingBranch: 0 });
+    expect(await api().list({ search: "", page: 1 })).toHaveLength(5);
+    // Read-only visits must not change either count.
+    await api().list({ search: "", page: 1 });
+    expect((await api().attention()).total).toBe(5);
   });
   it("denies other departments, unrelated branches, 3PL and generic APIs", async () => {
     const r = await request();
