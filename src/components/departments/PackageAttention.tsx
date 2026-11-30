@@ -24,7 +24,7 @@ export function PackageAttentionBadge() {
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-full bg-navy px-2 py-0.5 text-xs font-semibold text-white"
-      aria-label={`${data.total} department packages awaiting completion`}
+      aria-label={`${data.total} department package requests awaiting completion`}
     >
       {data.total > 99 ? "99+" : data.total}
     </span>
@@ -52,21 +52,35 @@ export function PackageAttentionCallout() {
       <div className="flex items-center gap-2">
         <Package size={20} aria-hidden="true" />
         <h2 id="package-attention-title" className="text-lg font-semibold">
-          {data.total} department {data.total === 1 ? "package" : "packages"}{" "}
-          awaiting completion
+          {data.total} department package{" "}
+          {data.total === 1 ? "request" : "requests"} awaiting completion
         </h2>
       </div>
+      <p className="text-sm">
+        {data.physicalPackages} physical{" "}
+        {data.physicalPackages === 1 ? "package" : "packages"} still awaiting
+        receipt across these requests.
+      </p>
       <ul className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         {data.awaitingOffice > 0 && (
-          <li>{data.awaitingOffice} awaiting logistics-office receipt</li>
+          <li>
+            {data.awaitingOffice}{" "}
+            {data.awaitingOffice === 1 ? "package" : "packages"} awaiting
+            logistics-office receipt
+          </li>
         )}
         {data.awaitingShipment > 0 && (
-          <li>{data.awaitingShipment} ready to include in a shipment</li>
+          <li>
+            {data.awaitingShipment}{" "}
+            {data.awaitingShipment === 1 ? "package" : "packages"} ready to
+            include in a shipment
+          </li>
         )}
         {data.awaitingBranch > 0 && (
           <li>
-            {data.awaitingBranch} included in shipments · awaiting branch
-            confirmation
+            {data.awaitingBranch}{" "}
+            {data.awaitingBranch === 1 ? "package" : "packages"} included in
+            shipments · awaiting branch confirmation
           </li>
         )}
       </ul>

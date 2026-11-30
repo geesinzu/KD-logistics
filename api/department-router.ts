@@ -313,6 +313,7 @@ export const departmentRouter = createRouter({
       if (!ctx.user.branchId)
         return {
           total: 0,
+          physicalPackages: 0,
           awaitingOffice: 0,
           awaitingShipment: 0,
           awaitingBranch: 0,
@@ -321,7 +322,8 @@ export const departmentRouter = createRouter({
     }
     const [row] = await getDb()
       .select({
-        total: sql<number>`count(*)`,
+        total: sql<number>`count(distinct ${requests.id})`,
+        physicalPackages: sql<number>`count(*)`,
         awaitingOffice: sql<number>`coalesce(sum(case when ${packages.shipmentId} is null and ${packages.receivedOfficeAt} is null then 1 else 0 end), 0)`,
         awaitingShipment: sql<number>`coalesce(sum(case when ${packages.shipmentId} is null and ${packages.receivedOfficeAt} is not null then 1 else 0 end), 0)`,
         awaitingBranch: sql<number>`coalesce(sum(case when ${packages.shipmentId} is not null then 1 else 0 end), 0)`,
@@ -331,6 +333,7 @@ export const departmentRouter = createRouter({
       .where(and(...conditions));
     return {
       total: Number(row.total),
+      physicalPackages: Number(row.physicalPackages),
       awaitingOffice: Number(row.awaitingOffice),
       awaitingShipment: Number(row.awaitingShipment),
       awaitingBranch: Number(row.awaitingBranch),
