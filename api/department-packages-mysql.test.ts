@@ -146,6 +146,20 @@ describe.skipIf(!url)("department package workflow on isolated MySQL", () => {
     await api().list({ search: "", page: 1 });
     expect((await api().attention()).total).toBe(5);
   });
+  it("keeps optional package photos private, validates images and hides them after deletion", async () => {
+    const photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR0cAAAAASUVORK5CYII=";
+    const { requestId } = await api("department_staff", 2).create({ destBranchId: 2, description: "Sealed HR envelope", packageCount: 1, photos: [photo] });
+    expect((await api("department_staff", 2).detail({ requestId })).photos).toEqual([photo]);
+    expect((await api("branch_manager", 7, 2).detail({ requestId })).photos).toEqual([photo]);
+    await expect(api("department_staff", 3).detail({ requestId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(api("branch_manager", 8, 3).detail({ requestId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await api().list())[0]).not.toHaveProperty("photos");
+    await expect(api("department_staff", 2).create({ destBranchId: 2, description: "Invalid", packageCount: 1, photos: ["data:image/svg+xml;base64,PHN2Zz4="] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(api("department_staff", 2).create({ destBranchId: 2, description: "Invalid", packageCount: 1, photos: Array(6).fill(photo) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await api().deleteRequest({ requestId, reason: "Duplicate envelope" });
+    await expect(api("department_staff", 2).detail({ requestId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await api().detail({ requestId })).photos).toEqual([photo]);
+  });
   it("denies other departments, unrelated branches, 3PL and generic APIs", async () => {
     const r = await request();
     expect(await api("department_staff", 3).list()).toHaveLength(0);

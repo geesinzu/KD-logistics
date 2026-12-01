@@ -1,3 +1,4 @@
+import { PackagePhotoGallery } from "@/components/PackagePhotoPicker";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams, useNavigate } from "react-router";
 import QRCode from "qrcode";
@@ -126,6 +127,7 @@ function Detail() {
           {r.cancelledAt ? " · Cancelled" : ""}
         </p>
       </header>
+      <PackagePhotoGallery photos={r.photos ?? []} />
       <div className="flex flex-wrap gap-3">
         <Button variant="outline" onClick={() => setLabels(!labels)}>
           {labels ? "Hide labels" : "View / print labels"}

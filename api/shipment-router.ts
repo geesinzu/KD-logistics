@@ -1,3 +1,6 @@
+import { validatePackagePhotos } from "./lib/package-photos";
+import { externalTransportInput } from "@contracts/external-transport";
+import { getExternalTransport } from "./lib/external-transport";
 import { includeDepartmentPackages, releaseDepartmentPackages } from "./lib/department-packages";
 import { departmentsReady, requireDepartmentsReady } from "./lib/department-schema";
 import { branchTrackingCode } from "./lib/branch-tracking";
@@ -434,6 +437,7 @@ export const shipmentRouter = createRouter({
       assignedDriverId: z.number().optional(),
       estimatedDeliveryDate: z.string().optional(),
       specialInstructions: z.string().optional(),
+      externalTransport: externalTransportInput.optional(),
     }))
     .mutation(async ({ input, ctx }) => {
       return withShipmentLock(getDb(), input.shipmentId, async (db, lockedShipment, afterCommit) => {
@@ -448,6 +452,11 @@ export const shipmentRouter = createRouter({
           if (!driver || driver.role !== "driver" || driver.status !== "active") throw new TRPCError({ code: "BAD_REQUEST", message: "Choose an active KEDI driver." });
         }
         const tplName = partner.name;
+        if (input.externalTransport) {
+          if (!input.estimatedDeliveryDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.estimatedDeliveryDate) || isNaN(new Date(input.estimatedDeliveryDate).getTime()) || new Date(input.estimatedDeliveryDate).toISOString().slice(0,10) !== input.estimatedDeliveryDate) throw new TRPCError({ code: "BAD_REQUEST", message: "Enter an expected delivery date for external transport." });
+          await db.insert(activityLog).values({ userId: ctx.user.id, action: "external_transport_configured", entityType: "shipment", entityId: input.shipmentId, details: { ...input.externalTransport, tplId: input.tplId } });
+        }
+
 
         if (input.tplPickupType === "kedi_driver_drop") {
           // KEDI DRIVER DROPS: assign driver, driver gets notification
@@ -496,7 +505,7 @@ export const shipmentRouter = createRouter({
             eventType: "assigned_to_3pl",
             oldStatus: "labeled",
             newStatus: "waiting_3pl_pickup",
-            notes: `${tplName} notified: Pick up from Lagos HQ warehouse. ${input.specialInstructions || ""}`,
+            notes: input.externalTransport ? `${tplName} assigned without app login. Logistics must arrange pickup from Lagos HQ warehouse. ${input.specialInstructions || ""}` : `${tplName} notified: Pick up from Lagos HQ warehouse. ${input.specialInstructions || ""}`,
             createdBy: ctx.user.id,
             actorRole: ctx.user.role,
           });
@@ -570,19 +579,20 @@ export const shipmentRouter = createRouter({
 
         await db.update(shipments).set({ status: "at_3pl" }).where(eq(shipments.id, input.shipmentId));
 
-        // Tracking: shipment now at 3PL -> 3PL gets notification to confirm
+        const externalDrop = await getExternalTransport(db, input.shipmentId);
+        // Tracking: driver physically dropped the shipment at the company.
         await db.insert(trackingEvents).values({
           shipmentId: input.shipmentId,
           eventType: "driver_dropoff_at_3pl",
           oldStatus: "picked_up",
           newStatus: "at_3pl",
-          notes: `Driver ${ctx.user.name} dropped at ${tplName}. Rep: ${input.tplRepName || "N/A"}. ${tplName} must confirm receipt.`,
+          notes: `Driver ${ctx.user.name} dropped at ${tplName}. Rep: ${input.tplRepName || "N/A"}. ${externalDrop ? "KEDI logistics records the company’s acceptance." : `${tplName} must confirm receipt.`}`,
           createdBy: ctx.user.id,
           actorRole: ctx.user.role,
       });
 
       afterCommit(() => notifyDriverDroppedAtTpl(input.shipmentId, ctx.user.name, tplName));
-      return { success: true, message: `${tplName} has been notified to confirm receipt.` };
+      return { success: true, message: externalDrop ? "Drop-off recorded. KEDI logistics will record the company’s acceptance." : `${tplName} has been notified to confirm receipt.` };
       });
     }),
 
@@ -1092,6 +1102,7 @@ export const shipmentRouter = createRouter({
     .input(z.object({
       shipmentId: z.number(),
       receivedAt: z.string(),
+      photos: z.array(z.string()).max(5).optional(),
       receivedQty: z.number().int().min(1, "Enter how many items arrived"),
       note: z.string().optional(),
     }))
@@ -1103,6 +1114,8 @@ export const shipmentRouter = createRouter({
         if (ctx.user.role === "branch_manager" && receivingBranchId(shipment) !== ctx.user.branchId) {
           throw new TRPCError({ code: "FORBIDDEN", message: "You can only record receipt for shipments arriving at your own branch" });
         }
+        validatePackagePhotos(input.photos ?? []);
+        const externalReceipt = await getExternalTransport(db, input.shipmentId);
         const guard = markReceivedGuard(shipment);
         if (!guard.ok) throw new Error(guard.message);
 
@@ -1131,11 +1144,12 @@ export const shipmentRouter = createRouter({
           await db.insert(trackingEvents).values({
             shipmentId: input.shipmentId,
             eventType: "branch_marked_delivered",
+          photos: input.photos,
             oldStatus: shipment.status,
             newStatus: "partially_delivered",
             qtyDelivered: input.receivedQty,
             qtyRemaining: outcome.remaining,
-            notes: `${branchName} recorded ${input.receivedQty} of ${expected} items received (3PL had not posted a delivery update). ${outcome.remaining} still to arrive.${noteText}`,
+            notes: `${branchName} recorded ${input.receivedQty} of ${expected} items received (${externalReceipt ? "external transport; recorded by receiving branch" : "3PL had not posted a delivery update"}). ${outcome.remaining} still to arrive.${noteText}`,
             ...actor,
           });
           afterCommit(() => notifyBranchMarkedDelivered(input.shipmentId, branchName, { received: input.receivedQty, expected: expected! }, ctx.user.id));
@@ -1158,10 +1172,11 @@ export const shipmentRouter = createRouter({
         await db.insert(trackingEvents).values({
           shipmentId: input.shipmentId,
           eventType: "branch_marked_delivered",
+          photos: input.photos,
           oldStatus: shipment.status,
           newStatus: isHubRoute ? "at_hub" : "delivered",
           qtyDelivered: input.receivedQty,
-          notes: `${branchName} recorded ${input.receivedQty} items received at ${receivedAt.toLocaleString("en-NG")} (3PL had not posted a delivery update).${noteText}`,
+          notes: `${branchName} recorded ${input.receivedQty} items received at ${receivedAt.toLocaleString("en-NG")} (${externalReceipt ? "external transport; recorded by receiving branch" : "3PL had not posted a delivery update"}).${noteText}`,
           ...actor,
       });
       // Recording the arrival is also the receiving branch's acknowledgement.
