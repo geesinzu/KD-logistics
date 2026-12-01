@@ -1,3 +1,4 @@
+import { getExternalTransport } from "./external-transport";
 import { eq, and, inArray, isNotNull, desc } from "drizzle-orm";
 import { getDb } from "../queries/connection";
 import { shipments, trackingEvents } from "@db/schema";
@@ -113,6 +114,7 @@ export async function checkTplUpdateReminders(now: Date = new Date()): Promise<R
   let escalationsSent = 0;
 
   for (const shipment of active) {
+    if (await getExternalTransport(db, shipment.id)) continue;
     const events = await db.select().from(trackingEvents)
       .where(eq(trackingEvents.shipmentId, shipment.id))
       .orderBy(desc(trackingEvents.id));

@@ -12,6 +12,10 @@ import { Input } from "@/components/ui/input";
 export default function Assign3pl() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [external, setExternal] = useState(false);
+  const [contactName, setContactName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [waybill, setWaybill] = useState("");
   const [tplId, setTplId] = useState("");
   const [pickupType, setPickupType] = useState("");
   const [driverId, setDriverId] = useState("");
@@ -48,6 +52,7 @@ export default function Assign3pl() {
       assignedDriverId: pickupType === "kedi_driver_drop" ? Number(driverId) : undefined,
       estimatedDeliveryDate: deliveryDate || undefined,
       specialInstructions: instructions || undefined,
+      externalTransport: external ? { contactName, contactPhone, waybill } : undefined,
     });
   };
 
@@ -66,9 +71,10 @@ export default function Assign3pl() {
           </CardContent>
         </Card>
         <form onSubmit={handleSubmit} className="workflow-form space-y-5">
+          <label className="flex items-start gap-3 rounded-xl border p-4"><input type="checkbox" checked={external} onChange={e => setExternal(e.target.checked)} className="mt-1" /><span><strong>3PL does not use the app</strong><span className="block text-sm text-ink-soft">Logistics records updates received by phone, WhatsApp or waybill. The receiving branch confirms delivery.</span></span></label>
           <div>
             <Label htmlFor="tpl">Select 3PL *</Label>
-            <Select value={tplId} onValueChange={setTplId}>
+            <Select value={tplId} onValueChange={value => { setTplId(value); const partner = tpls?.find(t => t.id === Number(value)); setContactName(partner?.contactPerson || ""); setContactPhone(partner?.phone || ""); }}>
               <SelectTrigger id="tpl"><SelectValue placeholder="Choose 3PL partner" /></SelectTrigger>
               <SelectContent>
                 {tpls?.map(t => (
@@ -79,6 +85,7 @@ export default function Assign3pl() {
               </SelectContent>
             </Select>
           </div>
+          {external && <div className="space-y-3"><div><Label htmlFor="external-contact-name">Transport contact person *</Label><Input id="external-contact-name" value={contactName} onChange={e => setContactName(e.target.value)} required minLength={2} maxLength={100} /></div><div><Label htmlFor="external-contact-phone">Transport contact phone *</Label><Input id="external-contact-phone" value={contactPhone} onChange={e => setContactPhone(e.target.value)} required minLength={7} maxLength={30} /></div><div><Label htmlFor="external-waybill">Waybill / reference (if already issued)</Label><Input id="external-waybill" value={waybill} onChange={e => setWaybill(e.target.value)} maxLength={100} /></div><p className="text-sm text-ink-soft">Select the company from the directory. No company account or login is needed. You can add the waybill after handover.</p></div>}
           <div>
             <Label htmlFor="pickup">Pickup Type *</Label>
             <Select value={pickupType} onValueChange={setPickupType}>
@@ -104,11 +111,11 @@ export default function Assign3pl() {
             <Card className="border-0 shadow-sm bg-blue-50">
               <CardContent className="p-3 flex items-start gap-2 text-xs text-blue-700">
                 <AlertCircle size={14} className="mt-0.5 flex-shrink-0" />
-                <p>The 3PL will be notified to come pick up directly from the warehouse. No KEDI driver needed.</p>
+                <p>{external ? "Arrange pickup directly with the transport company. Record acceptance after the items have physically been collected. No app notification is sent to the company." : "The 3PL will be notified to come pick up directly from the warehouse. No KEDI driver needed."}</p>
               </CardContent>
             </Card>
           )}
-          <div><Label htmlFor="eta">Estimated Delivery Date</Label><Input id="eta" type="date" value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)} /></div>
+          <div><Label htmlFor="eta">Estimated Delivery Date</Label><Input id="eta" type="date" required={external} value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)} /></div>
           <div><Label htmlFor="instructions">Special Instructions</Label><Textarea id="instructions" value={instructions} onChange={e => setInstructions(e.target.value)} placeholder="Any special handling notes..." /></div>
           {error && <p className="text-sm text-red-600 bg-red-50 p-2 rounded">{error}</p>}
           <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 h-12" disabled={assignMutation.isPending}>

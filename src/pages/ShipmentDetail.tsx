@@ -1,3 +1,5 @@
+import { ExternalTransport } from "@/components/shipments/ExternalTransport";
+import { PackagePhotoPicker } from "@/components/PackagePhotoPicker";
 import { ShipmentPackages } from "@/components/departments/ShipmentPackages";
 import { useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router";
@@ -25,7 +27,7 @@ import { CorrectPartialTotal } from "@/components/CorrectPartialTotal";
 // <input type="datetime-local"> wants local time as YYYY-MM-DDTHH:mm
 function toLocalInputValue(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 export default function ShipmentDetail() {
@@ -36,6 +38,8 @@ export default function ShipmentDetail() {
   const utils = trpc.useUtils();
 
   const { data: shipment, isLoading } = trpc.shipment.getById.useQuery({ id: Number(id) });
+
+  const externalMode = trpc.externalTransport.get.useQuery({ shipmentId: Number(id) }, { enabled: !!shipment, retry: false });
 
   const canWarehouse = role && ["super_admin", "admin", "warehouse_supply"].includes(role);
   const canLogistics = role && ["super_admin", "admin", "logistics_officer"].includes(role);
@@ -215,6 +219,8 @@ export default function ShipmentDetail() {
   const [receivedAt, setReceivedAt] = useState("");
   const [receivedQty, setReceivedQty] = useState("");
   const [receivedNote, setReceivedNote] = useState("");
+  const [receivedPhotos, setReceivedPhotos] = useState<string[]>([]);
+  const [receivedPhotosBusy, setReceivedPhotosBusy] = useState(false);
   const markReceivedMutation = trpc.shipment.markReceivedByBranch.useMutation({
     onSuccess: (result) => {
       toast.success(result.completed ? "Receipt recorded and shipment completed"
@@ -227,6 +233,7 @@ export default function ShipmentDetail() {
     onError: (err) => toast.error(err.message),
   });
   const openReceivedDialog = () => {
+    setReceivedPhotos([]);
     setReceivedAt(toLocalInputValue(new Date()));
     setReceivedQty(isToppingUpOwnShortfall
       ? String(shipment?.deliveredQty ?? "")
@@ -471,7 +478,7 @@ export default function ShipmentDetail() {
               own earlier acknowledgement came up short and is being topped up. */}
           {canMarkReceived && (
             <Button variant="outline" className="w-full h-10 rounded-xl font-semibold border-[#E8E4DC] text-ink hover:bg-white" onClick={openReceivedDialog}>
-              <Check size={14} className="mr-2" /> {isToppingUpOwnShortfall ? "Record remaining items received" : "Mark as received (3PL hasn't updated)"}
+              <Check size={14} className="mr-2" /> {isToppingUpOwnShortfall ? "Record remaining items received" : externalMode.data ? "Record items received" : "Mark as received (3PL hasn't updated)"}
             </Button>
           )}
           {shipment.qrCodeToken && (
@@ -481,6 +488,7 @@ export default function ShipmentDetail() {
           )}
         </div>
 
+        <ExternalTransport shipmentId={shipment.id} status={shipment.status} tplId={shipment.tplId} />
         <ShipmentPackages shipmentId={shipment.id} destinationId={shipment.destBranchId}/>
         <ShipmentDocuments shipmentId={shipment.id} />
 
@@ -597,7 +605,7 @@ export default function ShipmentDetail() {
           <p className="text-xs text-ink-soft -mt-1">
             {isToppingUpOwnShortfall
               ? `You previously confirmed ${shipment.deliveredQty ?? 0} of ${shipment.actualItemCount ?? shipment.estimatedItemCount ?? "?"} items. Enter the new total now that more has arrived.`
-              : `${shipment.tplName || "The 3PL"} hasn't posted a delivery update. Record what actually arrived${isHubRoute ? ` at ${shipment.hubBranchName}` : ` at ${shipment.destinationBranch}`}.`}
+              : externalMode.data ? `Record what physically arrived from ${shipment.tplName || "the transport company"}. Logistics updates do not confirm branch receipt.` : `${shipment.tplName || "The 3PL"} hasn't posted a delivery update. Record what actually arrived${isHubRoute ? ` at ${shipment.hubBranchName}` : ` at ${shipment.destinationBranch}`}.`}
           </p>
           {(() => {
             const expected = shipment.actualItemCount ?? shipment.estimatedItemCount ?? null;
@@ -605,7 +613,7 @@ export default function ShipmentDetail() {
             const short = expected != null && qty > 0 && qty < expected;
             return (
               <div className="space-y-3">
-                <div><Label htmlFor="received-at">Time received</Label><Input id="received-at" type="datetime-local" value={receivedAt} max={toLocalInputValue(new Date())} onChange={e => setReceivedAt(e.target.value)} /></div>
+                <div><Label htmlFor="received-at">Time received</Label><Input id="received-at" type="datetime-local" step={1} value={receivedAt} max={toLocalInputValue(new Date())} onChange={e => setReceivedAt(e.target.value)} /></div>
                 <div>
                   <Label htmlFor="received-qty">Total quantity received{expected != null ? ` (expected ${expected})` : ""}</Label>
                   <Input id="received-qty" type="number" min={1} value={receivedQty} onChange={e => setReceivedQty(e.target.value)} className={short ? "border-[#B7791F]" : ""} />
@@ -615,18 +623,20 @@ export default function ShipmentDetail() {
                     </p>
                   )}
                 </div>
+                <PackagePhotoPicker purpose="damage" value={receivedPhotos} onChange={setReceivedPhotos} onBusyChange={setReceivedPhotosBusy} />
                 <div><Label htmlFor="received-note">Note</Label><Textarea id="received-note" value={receivedNote} onChange={e => setReceivedNote(e.target.value)} rows={2} /></div>
-                <p className="text-[11px] text-ink-soft">KEDI operations will be told the 3PL didn't update this shipment.</p>
+                <p className="text-[11px] text-ink-soft">{externalMode.data ? "KEDI operations will be told what your branch received. Photos and notes stay in the tracking history." : "KEDI operations will be told the 3PL didn’t update this shipment."}</p>
                 <div className="flex gap-2 pt-1">
                   <Button variant="outline" className="flex-1" onClick={() => setShowReceived(false)}>Cancel</Button>
                   <Button
                     className="flex-[2] bg-navy hover:bg-[#0F2039]"
-                    disabled={!receivedAt || !(qty >= 1) || markReceivedMutation.isPending}
+                    disabled={!receivedAt || !(qty >= 1) || markReceivedMutation.isPending || receivedPhotosBusy}
                     onClick={() => markReceivedMutation.mutate({
                       shipmentId: shipment.id,
                       receivedAt: new Date(receivedAt).toISOString(),
                       receivedQty: qty,
                       note: receivedNote.trim() || undefined,
+                      photos: receivedPhotos,
                     })}
                   >
                     {markReceivedMutation.isPending ? "Saving..." : `Record ${qty >= 1 ? qty : ""} received`}

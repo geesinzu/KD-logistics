@@ -1,3 +1,4 @@
+import { packagePhotosInput, validatePackagePhotos } from "./lib/package-photos";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
@@ -407,6 +408,7 @@ export const departmentRouter = createRouter({
         destBranchId: id,
         description: z.string().trim().min(2).max(200),
         packageCount: z.number().int().min(1).max(20),
+        photos: packagePhotosInput,
       })
     )
     .mutation(async ({ input, ctx }) => {
@@ -416,6 +418,7 @@ export const departmentRouter = createRouter({
           message:
             "A department staff account creates its own package requests.",
         });
+      validatePackagePhotos(input.photos);
       const department = await membership(ctx.user.id);
       return getDb().transaction(async tx => {
         const [branch] = await tx
@@ -434,6 +437,7 @@ export const departmentRouter = createRouter({
           createdBy: ctx.user.id,
         });
         const requestId = Number(result[0].insertId);
+        if (input.photos.length) await tx.insert(activityLog).values({ userId: ctx.user.id, action: "department_package_photos", entityType: "department_request", entityId: requestId, details: { photos: input.photos } });
         for (let i = 1; i <= input.packageCount; i++) {
           const p = await tx
             .insert(packages)
@@ -485,6 +489,9 @@ export const departmentRouter = createRouter({
             )
             .orderBy(asc(events.id))
         : [];
+      const [photoRecord] = await getDb().select({ details: activityLog.details }).from(activityLog).where(and(eq(activityLog.entityType, "department_request"), eq(activityLog.entityId, r.id), eq(activityLog.action, "department_package_photos"))).orderBy(desc(activityLog.id)).limit(1);
+      const photoDetails = typeof photoRecord?.details === "string" ? JSON.parse(photoRecord.details) : photoRecord?.details;
+      const photos = packagePhotosInput.parse((photoDetails as { photos?: string[] } | undefined)?.photos ?? []);
       // Department receives package records and a reference, never the shipment payload.
       return {
         ...r,
@@ -492,6 +499,7 @@ export const departmentRouter = createRouter({
         branch: branch?.name,
         packages: ps.map(p => ({ ...p.package, trackingId: p.trackingId })),
         history,
+        photos,
       };
     }),
   deleteRequest: feature

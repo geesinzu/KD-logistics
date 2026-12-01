@@ -1,3 +1,4 @@
+import { externalTransportRouter } from "./external-transport-router";
 import { departmentRouter } from "./department-router";
 import { operationsRouter } from "./operations-router";
 import { reportRouter } from "./report-router";
@@ -31,6 +32,7 @@ export const appRouter = createRouter({
       return { ok: false, db: "error", error: e.message };
     }
   }),
+  externalTransport: externalTransportRouter,
   department: departmentRouter,
   auth: authRouter,
   user: userRouter,

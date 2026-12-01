@@ -1,3 +1,4 @@
+import { getExternalTransport } from "./external-transport";
 import webPush from "web-push";
 import { getDb } from "../queries/connection";
 import { pushSubscriptions, users, branches, shipments, tplUsers, thirdPartyLogistics } from "@db/schema";
@@ -126,6 +127,7 @@ async function notifyShipmentAudiences(
   if (!isPushConfigured()) return;
   const db = getDb();
   const audiences = new Set(PUSH_AUDIENCES[event]);
+  if (await getExternalTransport(db, shipment.id)) audiences.delete("tpl");
 
   const idsByAudience: Partial<Record<PushAudience, (number | null | undefined)[]>> = {};
   if (audiences.has("branch")) {
@@ -246,11 +248,12 @@ export async function notifyDriverPickedUp(shipmentId: number, driverName: strin
 export async function notifyDriverDroppedAtTpl(shipmentId: number, driverName: string, tplName: string): Promise<void> {
   const shipment = await loadShipment(shipmentId);
   if (!shipment) return;
+  const external = await getExternalTransport(getDb(), shipmentId);
   const trackingId = shipment.trackingId || "N/A";
   const base = { tag: tagFor(shipmentId), url: urlFor(shipmentId) };
 
   await notifyShipmentAudiences(shipment, "driver_dropped_at_3pl",
-    { ...base, title: "Dropped at 3PL", body: `Driver ${driverName} dropped shipment ${trackingId} at ${tplName}. Waiting for the 3PL to confirm receipt.` },
+    { ...base, title: "Dropped at 3PL", body: `Driver ${driverName} dropped shipment ${trackingId} at ${tplName}. ${external ? "KEDI logistics will record company acceptance." : "Waiting for the 3PL to confirm receipt."}` },
     { tpl: { ...base, title: "Shipment Dropped Off", body: `Shipment ${trackingId} has been dropped at your office. Please confirm receipt.` } },
   );
 }
@@ -261,6 +264,7 @@ export async function notify3plStatusUpdate(shipmentId: number, tplId: number, t
   if (!shipment) return;
   const tplName = await getTplCompanyName(tplId);
 
+  const external = await getExternalTransport(getDb(), shipmentId);
   const updateLabels: Record<string, string> = {
     tpl_pickup_from_warehouse: `picked up from warehouse`,
     tpl_receipt_confirmed: `confirmed receipt`,
@@ -280,7 +284,7 @@ export async function notify3plStatusUpdate(shipmentId: number, tplId: number, t
   const base = { tag: tagFor(shipmentId), url: urlFor(shipmentId) };
 
   await notifyShipmentAudiences(shipment, event,
-    { ...base, title: "3PL Update", body: `${tplName} ${actionText} for shipment ${trackingId}.` },
+    { ...base, title: "3PL Update", body: `${external ? "KEDI logistics recorded on behalf of " : ""}${tplName}: ${actionText} for shipment ${trackingId}.` },
     { driver: { ...base, title: "Drop-off Confirmed", body: `${tplName} confirmed receipt of shipment ${trackingId}. Your delivery is complete.` } },
   );
 }
@@ -375,13 +379,14 @@ export async function notifyBranchMarkedDelivered(
   const shipment = await loadShipment(shipmentId);
   if (!shipment) return;
   const trackingId = shipment.trackingId || "N/A";
+  const external = await getExternalTransport(getDb(), shipmentId);
   const what = partial
     ? `recorded ${partial.received} of ${partial.expected} items received for shipment ${trackingId}`
     : `recorded shipment ${trackingId} as received`;
 
   await notifyShipmentAudiences(shipment, "branch_marked_delivered", {
     title: "Receipt Recorded by Branch",
-    body: `${branchName} ${what}. The 3PL had not posted a delivery update.`,
+    body: `${branchName} ${what}.${external ? " Receipt confirmed by the branch for external transport." : " The 3PL had not posted a delivery update."}`,
     tag: tagFor(shipmentId),
     url: urlFor(shipmentId),
   }, {}, exceptUserId);
@@ -448,7 +453,7 @@ export async function notifyShipmentCancelled(shipmentId: number, cancelledBy: s
 export async function notifyTplUpdateReminder(shipmentId: number, hoursSinceUpdate: number): Promise<void> {
   if (!isPushConfigured()) return;
   const shipment = await loadShipment(shipmentId);
-  if (!shipment?.tplId) return;
+  if (!shipment?.tplId || await getExternalTransport(getDb(), shipmentId)) return;
   const staff = await getDb().select({ id: tplUsers.id }).from(tplUsers).where(eq(tplUsers.tplId, shipment.tplId));
   const payload = {
     title: "Update Needed",

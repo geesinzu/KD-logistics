@@ -1,3 +1,4 @@
+import { getExternalTransport } from "./external-transport";
 import { TRPCError } from "@trpc/server";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { shipments, thirdPartyLogistics, trackingEvents, activityLog } from "@db/schema";
@@ -20,8 +21,9 @@ export function assertTplShipmentAccess(ctx: Pick<TrpcContext, "tplUser">, tplId
 // pass a stale ownership check, wait for a correction, then update the shipment.
 export async function withAssignedShipment<T>(db: Database, ctx: Pick<TrpcContext, "user" | "tplUser">, shipmentId: number, work: (tx: Transaction, shipment: typeof shipments.$inferSelect, afterCommit: (effect: () => Promise<unknown>) => void) => Promise<T>) {
   assertTplWriteAccess(ctx);
-  return withShipmentLock(db, shipmentId, (tx, shipment, afterCommit) => {
+  return withShipmentLock(db, shipmentId, async (tx, shipment, afterCommit) => {
     assertTplShipmentAccess(ctx, shipment.tplId);
+    if (await getExternalTransport(tx, shipmentId)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This shipment is managed by KEDI logistics without a 3PL app login. Use Record transport update." });
     return work(tx, shipment, afterCommit);
   });
 }
