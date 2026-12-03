@@ -146,6 +146,47 @@ describe.skipIf(!url)("department package workflow on isolated MySQL", () => {
     await api().list({ search: "", page: 1 });
     expect((await api().attention()).total).toBe(5);
   });
+  it("acknowledges an unlinked package individually and removes it from waiting", async () => {
+    const r = await request(2);
+    await api("logistics_officer", 4).receiveOffice({ packageId: r.packages[0].id });
+    const input = { packageId: r.packages[0].id, deliveredBy: "Management attending a branch meeting", receivedAt: new Date().toISOString(), confirmed: true as const };
+    await api("branch_manager", 7, 2).acknowledgeDirect(input);
+    await api("branch_manager", 7, 2).acknowledgeDirect(input);
+    const after = await api().detail({ requestId: r.id });
+    expect(after.packages[0].receivedBranchAt).toBeTruthy();
+    expect(after.packages[0].shipmentId).toBeNull();
+    expect(after.packages[0].receivedOfficeAt).toBeTruthy();
+    expect(after.packages[1].receivedBranchAt).toBeNull();
+    expect(after.history.filter(e => e.action === "received_direct")).toHaveLength(1);
+    expect(after.history.find(e => e.action === "received_direct")?.note).toContain("Management attending a branch meeting");
+    expect((await api().attention()).physicalPackages).toBe(1);
+    expect((await api().waiting({ branchId: 2 })).map(p => p.id)).toEqual([r.packages[1].id]);
+    await expect(include([r.packages[0].id])).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(api("logistics_officer", 4).receiveOffice({ packageId: r.packages[0].id })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(api().deleteRequest({ requestId: r.id, reason: "Cannot delete delivered package" })).rejects.toMatchObject({ code: "CONFLICT" });
+    await api("branch_manager", 7, 2).acknowledgeDirect({ ...input, packageId: r.packages[1].id });
+    expect((await api().attention()).total).toBe(0);
+  });
+  it("rejects direct receipts for other branches, staff, linked/cancelled packages and invalid times", async () => {
+    const r = await request(1);
+    const input = { packageId: r.packages[0].id, deliveredBy: "Management", receivedAt: new Date().toISOString(), confirmed: true as const };
+    for (const [role, actor, branch] of [["department_staff", 2, null], ["logistics_officer", 4, null], ["super_admin", 1, null], ["branch_manager", 8, 3]] as const)
+      await expect(api(role, actor, branch).acknowledgeDirect(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(api("branch_manager", 7, 2).acknowledgeDirect({ ...input, receivedAt: "2099-01-01T00:00:00.000Z" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(api("branch_manager", 7, 2).acknowledgeDirect({ ...input, receivedAt: "2001-01-01T00:00:00.000Z" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await api("department_staff", 2).cancel({ requestId: r.id });
+    await expect(api("branch_manager", 7, 2).acknowledgeDirect(input)).rejects.toMatchObject({ code: "CONFLICT" });
+    const linked = await request(1);
+    await api("logistics_officer", 4).receiveOffice({ packageId: linked.packages[0].id });
+    await include([linked.packages[0].id]);
+    await expect(api("branch_manager", 7, 2).acknowledgeDirect({ ...input, packageId: linked.packages[0].id })).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+  it("rolls back a direct receipt if its audit event fails", async () => {
+    const r = await request(1);
+    await db.query("CREATE TRIGGER fail_department_event BEFORE INSERT ON department_package_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'");
+    await expect(api("branch_manager", 7, 2).acknowledgeDirect({ packageId: r.packages[0].id, deliveredBy: "Management", receivedAt: new Date().toISOString(), confirmed: true })).rejects.toBeTruthy();
+    expect((await api().detail({ requestId: r.id })).packages[0].receivedBranchAt).toBeNull();
+  });
   it("denies other departments, unrelated branches, 3PL and generic APIs", async () => {
     const r = await request();
     expect(await api("department_staff", 3).list()).toHaveLength(0);

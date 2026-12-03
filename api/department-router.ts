@@ -670,11 +670,11 @@ export const departmentRouter = createRouter({
           .from(packages)
           .where(eq(packages.id, pre.id))
           .for("update");
-        if (!r || r.cancelledAt || !p || p.shipmentId)
+        if (!r || r.cancelledAt || !p || p.shipmentId || p.receivedBranchAt)
           throw new TRPCError({
             code: "CONFLICT",
             message:
-              "This request is cancelled or already included in a shipment.",
+              "This package is cancelled, already included in a shipment, or already received by its branch.",
           });
         if (!p.receivedOfficeAt) {
           await tx
@@ -713,7 +713,8 @@ export const departmentRouter = createRouter({
           and(
             eq(requests.destBranchId, input.branchId),
             isNull(requests.cancelledAt),
-            isNull(packages.shipmentId)
+            isNull(packages.shipmentId),
+            isNull(packages.receivedBranchAt)
           )
         )
         .orderBy(asc(packages.id))
@@ -786,6 +787,28 @@ export const departmentRouter = createRouter({
           action: "released",
           note: `Removed from shipment #${s.id} before dispatch.`,
         });
+        return { success: true };
+      });
+    }),
+  acknowledgeDirect: feature
+    .input(z.object({ packageId: id, deliveredBy: z.string().trim().min(2).max(100), receivedAt: z.string().datetime(), confirmed: z.literal(true) }))
+    .mutation(async ({ input, ctx }) => {
+      if (ctx.user.role !== "branch_manager" || !ctx.user.branchId)
+        throw new TRPCError({ code: "FORBIDDEN", message: "The destination branch confirms its own package receipt." });
+      const [pre] = await getDb().select({ requestId: packages.requestId }).from(packages).where(eq(packages.id, input.packageId));
+      if (!pre) throw new TRPCError({ code: "NOT_FOUND" });
+      return getDb().transaction(async tx => {
+        // Same request → package lock order as inclusion, cancellation and office receipt.
+        const [r] = await tx.select().from(requests).where(eq(requests.id, pre.requestId)).for("update");
+        const [p] = await tx.select().from(packages).where(eq(packages.id, input.packageId)).for("update");
+        if (!r || !p || r.destBranchId !== ctx.user.branchId) throw new TRPCError({ code: "FORBIDDEN" });
+        if (r.cancelledAt || p.shipmentId) throw new TRPCError({ code: "CONFLICT", message: "This package is cancelled or already linked to a shipment. Review its shipment record before confirming receipt." });
+        if (p.receivedBranchAt) return { success: true };
+        const receivedAt = new Date(input.receivedAt);
+        if (receivedAt.getTime() > Date.now() + 5 * 60_000 || (r.createdAt && new Date(r.createdAt).getFullYear() >= 2000 && receivedAt.getTime() < Math.floor(new Date(r.createdAt).getTime() / 60_000) * 60_000))
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Enter a receipt time after this request was created and not in the future." });
+        await tx.update(packages).set({ receivedBranchAt: receivedAt, receivedBranchBy: ctx.user.id }).where(eq(packages.id, p.id));
+        await tx.insert(events).values({ packageId: p.id, actorId: ctx.user.id, action: "received_direct", note: `Received without a shipment. Brought by: ${input.deliveredBy}. Received: ${receivedAt.toLocaleString("en-NG", { timeZone: "Africa/Lagos" })} WAT. Confirmed by the receiving branch.` });
         return { success: true };
       });
     }),
