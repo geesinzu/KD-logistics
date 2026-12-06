@@ -1,4 +1,8 @@
 import { PackagePhotoGallery } from "@/components/PackagePhotoPicker";
+
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams, useNavigate } from "react-router";
 import QRCode from "qrcode";
@@ -24,6 +28,10 @@ function Detail() {
   const [labels, setLabels] = useState(params.get("labels") === "1");
   const [qrs, setQrs] = useState<Record<number, string>>({});
   const [qrError, setQrError] = useState(false);
+  const [directPackage, setDirectPackage] = useState<number | null>(null);
+  const [deliveredBy, setDeliveredBy] = useState("");
+  const [receivedAt, setReceivedAt] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const query = trpc.department.detail.useQuery(
     { requestId: id },
     { enabled: Number.isSafeInteger(id) && id > 0, retry: false }
@@ -47,6 +55,11 @@ function Detail() {
       );
       navigate("/department-packages");
     },
+    onError: e => toast.error(e.message),
+  });
+  const directAck = trpc.department.acknowledgeDirect.useMutation({
+    retry: false,
+    onSuccess: async () => { await utils.department.invalidate(); setDirectPackage(null); toast.success("Package received without a shipment."); },
     onError: e => toast.error(e.message),
   });
   const cancel = trpc.department.cancel.useMutation({
@@ -135,7 +148,7 @@ function Detail() {
         {user?.role === "department_staff" &&
           user.id === r.createdBy &&
           !r.cancelledAt &&
-          r.packages.every(p => !p.receivedOfficeAt && !p.shipmentId) && (
+          r.packages.every(p => !p.receivedOfficeAt && !p.shipmentId && !p.receivedBranchAt) && (
             <Button
               variant="outline"
               disabled={cancel.isPending}
@@ -282,7 +295,7 @@ function Detail() {
               Shipment:{" "}
               {p.shipmentId
                 ? p.trackingId || `Shipment #${p.shipmentId}`
-                : "Awaiting inclusion"}
+                : p.receivedBranchAt ? "Received without a shipment" : "Awaiting inclusion"}
             </p>
             <p className="text-sm">
               Branch:{" "}
@@ -292,6 +305,7 @@ function Detail() {
             </p>
             {!r.cancelledAt &&
               !p.receivedOfficeAt &&
+              !p.receivedBranchAt &&
               !p.shipmentId &&
               PACKAGE_SCAN_ROLES.some(role => role === user?.role) && (
                 <Button
@@ -308,6 +322,11 @@ function Detail() {
                   Confirm logistics-office receipt
                 </Button>
               )}
+            {!r.cancelledAt && !p.shipmentId && !p.receivedBranchAt && user?.role === "branch_manager" && user.branchId === r.destBranchId && (
+              <Button variant="outline" onClick={() => { setDirectPackage(p.id); setDeliveredBy(""); const now = new Date(); setReceivedAt(new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0,16)); setConfirmed(false); }}>
+                Received without a shipment
+              </Button>
+            )}
             {p.shipmentId &&
               !p.receivedBranchAt &&
               user?.role === "branch_manager" &&
@@ -329,6 +348,17 @@ function Detail() {
           </article>
         ))}
       </section>
+      <Dialog open={directPackage !== null} onOpenChange={open => { if (!open && !directAck.isPending) setDirectPackage(null); }}>
+        <DialogContent><DialogHeader><DialogTitle>Received without a shipment</DialogTitle><DialogDescription>Confirm only this physical package. Other packages remain pending until individually received.</DialogDescription></DialogHeader>
+          <form className="space-y-4" onSubmit={e => { e.preventDefault(); if (!directPackage || !confirmed || directAck.isPending) return; directAck.mutate({ packageId: directPackage, deliveredBy, receivedAt: new Date(receivedAt).toISOString(), confirmed: true }); }}>
+            <p>DP-{r.id} · Package {r.packages.find(p => p.id === directPackage)?.packageNumber} · {r.branch}</p>
+            <div><Label htmlFor="direct-delivered-by">Who brought the package?</Label><Input id="direct-delivered-by" placeholder="e.g. Mr. Ade from management" value={deliveredBy} onChange={e => setDeliveredBy(e.target.value)} minLength={2} maxLength={100} required /></div>
+            <div><Label htmlFor="direct-received-at">When did you receive it?</Label><Input id="direct-received-at" type="datetime-local" value={receivedAt} onChange={e => setReceivedAt(e.target.value)} required /></div>
+            <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} required className="mt-1" /><span>I physically received this package without a shipment.</span></label>
+            <div className="flex gap-3"><Button type="button" variant="outline" disabled={directAck.isPending} onClick={() => setDirectPackage(null)}>Cancel</Button><Button disabled={!confirmed || directAck.isPending}>{directAck.isPending ? "Saving…" : "Confirm package received"}</Button></div>
+          </form>
+        </DialogContent>
+      </Dialog>
       <section className="ops-panel p-5">
         <h2 className="text-xl font-semibold mb-3">Package activity</h2>
         <ol className="space-y-3">
@@ -341,6 +371,7 @@ function Detail() {
                     received_office: "Received at logistics office",
                     included: "Included in shipment",
                     received_branch: "Received by branch",
+                    received_direct: "Received without a shipment",
                     released: "Returned to waiting",
                     cancelled: "Request cancelled",
                     deleted: "Package request deleted",
