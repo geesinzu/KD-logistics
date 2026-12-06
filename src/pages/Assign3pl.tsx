@@ -1,3 +1,4 @@
+import { Add3plCompany } from "@/components/Add3plCompany";
 import { useState } from "react";
 import { useParams, useNavigate } from "react-router";
 import { trpc } from "@/providers/trpc";
@@ -74,7 +75,7 @@ export default function Assign3pl() {
           <label className="flex items-start gap-3 rounded-xl border p-4"><input type="checkbox" checked={external} onChange={e => setExternal(e.target.checked)} className="mt-1" /><span><strong>3PL does not use the app</strong><span className="block text-sm text-ink-soft">Logistics records updates received by phone, WhatsApp or waybill. The receiving branch confirms delivery.</span></span></label>
           <div>
             <Label htmlFor="tpl">Select 3PL *</Label>
-            <Select value={tplId} onValueChange={value => { setTplId(value); const partner = tpls?.find(t => t.id === Number(value)); setContactName(partner?.contactPerson || ""); setContactPhone(partner?.phone || ""); }}>
+            <Select value={tplId} onValueChange={value => { if (!value) return; setTplId(value); const partner = tpls?.find(t => t.id === Number(value)); setContactName(partner?.contactPerson || ""); setContactPhone(partner?.phone || ""); }}>
               <SelectTrigger id="tpl"><SelectValue placeholder="Choose 3PL partner" /></SelectTrigger>
               <SelectContent>
                 {tpls?.map(t => (
@@ -85,6 +86,7 @@ export default function Assign3pl() {
               </SelectContent>
             </Select>
           </div>
+          <Add3plCompany onCreated={company => { setTplId(String(company.id)); setContactName(company.contactPerson); setContactPhone(company.phone); }} />
           {external && <div className="space-y-3"><div><Label htmlFor="external-contact-name">Transport contact person *</Label><Input id="external-contact-name" value={contactName} onChange={e => setContactName(e.target.value)} required minLength={2} maxLength={100} /></div><div><Label htmlFor="external-contact-phone">Transport contact phone *</Label><Input id="external-contact-phone" value={contactPhone} onChange={e => setContactPhone(e.target.value)} required minLength={7} maxLength={30} /></div><div><Label htmlFor="external-waybill">Waybill / reference (if already issued)</Label><Input id="external-waybill" value={waybill} onChange={e => setWaybill(e.target.value)} maxLength={100} /></div><p className="text-sm text-ink-soft">Select the company from the directory. No company account or login is needed. You can add the waybill after handover.</p></div>}
           <div>
             <Label htmlFor="pickup">Pickup Type *</Label>

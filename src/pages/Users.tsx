@@ -1,3 +1,4 @@
+import { Add3plCompany } from "@/components/Add3plCompany";
 import { useState } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { trpc } from "@/providers/trpc";
@@ -89,10 +90,11 @@ export default function Users() {
 
   return (
     <div className="management-page staff-management">
-      {/* Header with two buttons */}
+      {/* Staff and company creation */}
       <div className="management-heading">
         <h1 className="management-title">Users</h1>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Add3plCompany />
           <Button size="sm" className="bg-[#003B7A] hover:bg-[#002B5A] h-9" onClick={() => setShowAdd(true)}>
             <UserPlus size={14} className="mr-1" /> Add User
           </Button>
