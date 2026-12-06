@@ -1,3 +1,5 @@
+import { PackagePhotoGallery } from "@/components/PackagePhotoPicker";
+
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -138,6 +140,7 @@ function Detail() {
           {r.cancelledAt ? " · Cancelled" : ""}
         </p>
       </header>
+      <PackagePhotoGallery photos={r.photos ?? []} />
       <div className="flex flex-wrap gap-3">
         <Button variant="outline" onClick={() => setLabels(!labels)}>
           {labels ? "Hide labels" : "View / print labels"}

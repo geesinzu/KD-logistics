@@ -1,3 +1,4 @@
+import { PackagePhotoPicker } from "@/components/PackagePhotoPicker";
 import { PackageAttentionCallout } from "@/components/departments/PackageAttention";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -16,6 +17,8 @@ function Workspace() {
   const { user, isSuperAdmin } = useAuth();
   const nav = useNavigate();
   const utils = trpc.useUtils();
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [photosBusy, setPhotosBusy] = useState(false);
   const [search, setSearch] = useState(""),
     [page, setPage] = useState(1),
     [branch, setBranch] = useState(""),
@@ -72,10 +75,12 @@ function Workspace() {
           className="ops-panel p-5 space-y-4"
           onSubmit={e => {
             e.preventDefault();
+            if (photosBusy || create.isPending) return;
             create.mutate({
               destBranchId: Number(branch),
               description,
               packageCount: count,
+              photos,
             });
           }}
         >
@@ -128,6 +133,7 @@ function Workspace() {
             Print one label per package, then hand the labelled items to the
             logistics office. Keep confidential contents out of the description.
           </p>
+          <PackagePhotoPicker value={photos} onChange={setPhotos} onBusyChange={setPhotosBusy} />
           {branches.error && (
             <p role="alert">
               Could not load branches.{" "}
@@ -139,7 +145,7 @@ function Workspace() {
           <Button
             className="bg-navy"
             disabled={
-              create.isPending ||
+              create.isPending || photosBusy ||
               !branch ||
               !context.data?.department ||
               branches.isLoading ||
