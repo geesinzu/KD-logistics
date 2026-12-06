@@ -1,6 +1,8 @@
+import { TRPCError } from "@trpc/server";
+import { tplCompanyInput } from "@contracts/tpl-company";
 import { z } from "zod";
 import { eq, desc } from "drizzle-orm";
-import { thirdPartyLogistics, tplUsers } from "@db/schema";
+import { thirdPartyLogistics, tplUsers, activityLog } from "@db/schema";
 import { getDb } from "./queries/connection";
 import { createRouter, publicQuery, tplQuery, adminQuery } from "./middleware";
 import bcrypt from "bcryptjs";
@@ -15,27 +17,21 @@ export const tplRouter = createRouter({
   }),
 
   create: adminQuery
-    .input(z.object({
-      name: z.string().min(2),
-      code: z.string().min(2).max(10),
-      phone: z.string().optional(),
-      email: z.string().optional(),
-      address: z.string().optional(),
-      pickupOptions: z.enum(["both", "pickup_only", "dropoff_only"]).default("both"),
-      contactPerson: z.string().optional(),
-    }))
-    .mutation(async ({ input }) => {
-      const db = getDb();
-      await db.insert(thirdPartyLogistics).values({
-        name: input.name,
-        code: input.code.toUpperCase(),
-        phone: input.phone,
-        email: input.email,
-        address: input.address,
-        pickupOptions: input.pickupOptions,
-        contactPerson: input.contactPerson,
-      });
-      return { success: true };
+    .input(tplCompanyInput)
+    .mutation(async ({ input, ctx }) => {
+      try {
+        return await getDb().transaction(async tx => {
+          const result = await tx.insert(thirdPartyLogistics).values(input);
+          const id = Number(result[0].insertId);
+          await tx.insert(activityLog).values({ userId: ctx.user.id, action: "create_tpl_company", entityType: "tpl_company", entityId: id, details: { name: input.name, code: input.code } });
+          return { success: true, id, name: input.name, contactPerson: input.contactPerson ?? "", phone: input.phone ?? "" };
+        });
+      } catch (error) {
+        const e = error as { code?: string; cause?: { code?: string } };
+        if (e.code === "ER_DUP_ENTRY" || e.cause?.code === "ER_DUP_ENTRY")
+          throw new TRPCError({ code: "CONFLICT", message: "That company code is already in use. Choose a different code or select the existing company." });
+        throw error;
+      }
     }),
 
   // TPL user login

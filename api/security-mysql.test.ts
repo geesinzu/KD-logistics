@@ -37,6 +37,21 @@ describe.skipIf(!url)("high-priority security on MySQL", () => {
     await db.query("INSERT INTO tracking_events(shipment_id,event_type,old_status,new_status,notes) VALUES(90001,'created',NULL,'created','Private warehouse history'),(90001,'assigned_to_3pl','labeled','waiting_driver_pickup','Assigned')");
     send.mockClear();
   });
+  it("lets admins create a company without a login, validates fields and rejects duplicate codes", async () => {
+    const countBefore = (await rows("SELECT COUNT(*) AS n FROM tpl_users"))[0].n;
+    const api = tplRouter.createCaller(staff("admin", 2));
+    const created = await api.create({ name: "  New Transport Company  ", code: " newco ", contactPerson: "Ada", phone: "+2348000000000", pickupOptions: "both" });
+    expect(created).toMatchObject({ name: "New Transport Company", contactPerson: "Ada" });
+    expect((await rows(`SELECT code,name FROM third_party_logistics WHERE id=${created.id}`))[0]).toMatchObject({ code: "NEWCO", name: "New Transport Company" });
+    expect((await rows("SELECT COUNT(*) AS n FROM tpl_users"))[0].n).toBe(countBefore);
+    expect((await rows(`SELECT user_id FROM activity_log WHERE action='create_tpl_company' AND entity_id=${created.id}`))[0].user_id).toBe(2);
+    await expect(api.create({ name: "Duplicate", code: "newco" })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(api.create({ name: "Bad", code: "BAD CODE" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(api.create({ name: "Bad", code: "BAD", email: "not-an-email" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(tplRouter.createCaller(staff("logistics_officer", 3)).create({ name: "Denied", code: "DENY" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const superCompany = await tplRouter.createCaller(staff()).create({ name: "Super Transport", code: "SUPERCO" });
+    expect(superCompany.id).toBeGreaterThan(0);
+  });
   it.each(["super_admin", "admin"] as const)("blocks admin granting %s through creation and approval", async role => {
     const api = userRouter.createCaller(staff("admin", 2));
     await expect(api.create({ name: "Unauthorised admin", phone: "08000000055", role })).rejects.toMatchObject({ code: "FORBIDDEN" });
