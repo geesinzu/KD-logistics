@@ -1,3 +1,4 @@
+import { PrintLabel } from "@/components/PrintLabel";
 import { ExternalTransport } from "@/components/shipments/ExternalTransport";
 import { PackagePhotoPicker } from "@/components/PackagePhotoPicker";
 import { ShipmentPackages } from "@/components/departments/ShipmentPackages";
@@ -11,13 +12,13 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle,
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel,
 } from "@/components/ui/alert-dialog";
 import { STATUS_LABELS, STATUS_COLORS, RECEIVABLE_BY_BRANCH_STATUSES } from "@contracts/constants";
-import { ArrowLeft, MapPin, User, Phone, Truck, QrCode, Trash2, AlertTriangle, CheckCircle2, Building2, Check, Camera, X, Loader2 } from "lucide-react";
+import { ArrowLeft, MapPin, User, Phone, Truck, QrCode, Trash2, AlertTriangle, CheckCircle2, Building2, Check, Camera, X, Loader2, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { resizeImage } from "@/lib/resizeImage";
 import { Correct3plAssignment } from "@/components/Correct3plAssignment";
@@ -45,6 +46,7 @@ export default function ShipmentDetail() {
   const canLogistics = role && ["super_admin", "admin", "logistics_officer"].includes(role);
   const isDriverAssigned = shipment?.assignedDriverId === user?.id;
   const isSuperAdmin = role === "super_admin";
+  const [showLabel, setShowLabel] = useState(false);
   const canAcknowledge = role && (
     ["super_admin", "admin"].includes(role) ||
     (role === "branch_manager" && shipment?.destBranchId === user?.branchId)
@@ -416,6 +418,11 @@ export default function ShipmentDetail() {
 
         {/* Action Buttons */}
         <div className="flex flex-col gap-2 mb-4">
+          {isSuperAdmin && shipment.trackingId && (shipment.actualItemCount ?? 0) > 0 && (
+            <Button variant="outline" className="w-full h-12 rounded-xl font-semibold" onClick={() => setShowLabel(true)}>
+              <Printer size={16} className="mr-2" /> Reprint shipment label
+            </Button>
+          )}
           {shipment.status === "created" && canWarehouse && (
             <Button className="w-full bg-navy hover:bg-[#0F2039] h-12 rounded-xl font-semibold" onClick={() => navigate(`/warehouse/${shipment.id}`)}>
               <QrCode size={16} className="mr-2" /> Process & Generate Label
@@ -740,6 +747,12 @@ export default function ShipmentDetail() {
           <img src={lightboxPhoto} alt="Attached photo" className="max-w-full max-h-full rounded-lg object-contain" />
         </div>
       )}
+
+      <Dialog open={showLabel} onOpenChange={setShowLabel}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>Reprint shipment label</DialogTitle><DialogDescription>Print another copy using this shipment’s existing tracking number and QR code.</DialogDescription></DialogHeader>
+          {isSuperAdmin && shipment.trackingId && <PrintLabel trackingId={shipment.trackingId} qrToken={shipment.qrCodeToken} destinationBranch={shipment.destinationBranch} receiverName={shipment.receiverName} actualItemCount={shipment.actualItemCount!} weightKg={shipment.weightKg} itemDetails={shipment.itemDetails || undefined} date={shipment.labeledAt && !isNaN(new Date(shipment.labeledAt).getTime()) ? new Date(shipment.labeledAt).toLocaleDateString("en-NG", { timeZone: "Africa/Lagos", day: "numeric", month: "long", year: "numeric" }) : "Not recorded"} />}
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={showDeleteShipment} onOpenChange={(open) => { setShowDeleteShipment(open); if (!open) setDeleteReason(""); }}>
         <AlertDialogContent>
