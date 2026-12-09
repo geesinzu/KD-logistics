@@ -13,7 +13,7 @@ describe.skipIf(!url)("shipment route persistence on local MySQL",()=>{
     await db.query("DELETE FROM tracking_events");
     await db.query("DELETE FROM shipments");
     await db.query("DELETE FROM branches");
-    await db.query("INSERT INTO branches(id,name,code,status,hub_branch_id) VALUES (2,'MAKURDI','MK','active',NULL),(3,'Abuja','AB','active',NULL),(4,'Uyo','UY','active',3)");
+    await db.query("INSERT INTO branches(id,name,code,status,hub_branch_id) VALUES (2,'MAKURDI','MK','active',NULL),(3,'Kedi-Abuja','ABJ','active',NULL),(4,'Uyo','UY','active',3)");
   });
   afterAll(async()=>{await db?.end()});
   it("persists both routes in single and bulk creation, preserves defaults and snapshots",async()=>{
