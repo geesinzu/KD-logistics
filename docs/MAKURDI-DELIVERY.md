@@ -6,7 +6,7 @@ Direct shipments follow normal destination receipt. Hub shipments go to Abuja fi
 
 The route is saved on the new shipment. Existing shipments are never changed. Other destinations retain their configured routes, and older clients that omit the choice retain the branch default.
 
-Abuja is resolved from the branch directory by its name (case-insensitive), not a hardcoded database ID. It must be a unique active office without its own upstream hub; otherwise creation via Abuja is rejected. No database migration or production setup script is required. Renaming Makurdi or Abuja requires updating the optional-route policy in `contracts/shipment-route.ts`.
+Abuja is resolved from the branch directory by its branch code `ABJ` (case-insensitive), not a hardcoded database ID. It must be a unique active office without its own upstream hub; otherwise creation via Abuja is rejected. No database migration or production setup script is required. The Abuja office may be named Kedi-Abuja or renamed without changing routing, provided its code remains `ABJ`. Changing Makurdi’s name or Abuja’s code requires updating the optional-route policy in `contracts/shipment-route.ts`.
 
 ## Existing shipments 780065 and 780068
 
