@@ -1,3 +1,4 @@
+import { hasDeliveryRouteChoice, type DeliveryRoute } from "@contracts/shipment-route";
 import { WaitingPackages } from "@/components/departments/WaitingPackages";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -11,6 +12,7 @@ import { ArrowLeft, Package, MapPin } from "lucide-react";
 
 export default function CreateShipment() {
   const navigate = useNavigate();
+  const [deliveryRoute, setDeliveryRoute] = useState<DeliveryRoute>("direct");
   const [destBranchId, setDestBranchId] = useState("");
   const [receiverName, setReceiverName] = useState("");
   const [receiverPhone, setReceiverPhone] = useState("");
@@ -37,6 +39,7 @@ export default function CreateShipment() {
     if (!destBranchId) { setError("Please select a destination branch"); return; }
     createMutation.mutate({
       destBranchId: Number(destBranchId),
+      deliveryRoute: selectedBranch && hasDeliveryRouteChoice(selectedBranch.name) ? deliveryRoute : undefined,
       departmentPackageIds,
       receiverName: receiverName || undefined,
       receiverPhone: receiverPhone || undefined,
@@ -47,8 +50,7 @@ export default function CreateShipment() {
 
   // Filter out Lagos HQ from destination (it's always the origin)
   const destBranches = branches?.filter(b => b.name !== "Lagos HQ") || [];
-  // Some branches are served via a hub (e.g. Uyo via PH): the route is fixed by
-  // the branch, so the creator just sees it rather than choosing it.
+  // Existing fixed hub routes keep their branch configuration.
   const selectedBranch = destBranches.find(b => String(b.id) === destBranchId);
   const hubBranch = selectedBranch?.hubBranchId ? branches?.find(b => b.id === selectedBranch.hubBranchId) : undefined;
 
@@ -73,13 +75,16 @@ export default function CreateShipment() {
           {branchesError && <p role="alert" className="text-sm text-red-600">Could not load branch offices. <button type="button" className="underline" onClick={() => void reloadBranches()}>Try again</button></p>}
           <div>
             <Label htmlFor="destination">To (Destination Branch) *</Label>
-            <Select value={destBranchId} onValueChange={value=>{setDestBranchId(value);setDepartmentPackageIds([])}}>
+            <Select value={destBranchId} onValueChange={value=>{setDestBranchId(value);setDeliveryRoute("direct");setDepartmentPackageIds([])}}>
               <SelectTrigger id="destination" disabled={branchesLoading || !!branchesError}><SelectValue placeholder={branchesLoading ? "Loading offices…" : "Select destination branch"} /></SelectTrigger>
               <SelectContent>
                 {destBranches.map(b => <SelectItem key={b.id} value={String(b.id)}>{b.name} ({b.city})</SelectItem>)}
               </SelectContent>
             </Select>
-            {hubBranch && selectedBranch && (
+            {selectedBranch && hasDeliveryRouteChoice(selectedBranch.name) && (
+              <div className="mt-3 space-y-2"><Label htmlFor="delivery-route">Delivery route</Label><select id="delivery-route" className="w-full rounded-md border p-3 bg-white" value={deliveryRoute} onChange={e=>setDeliveryRoute(e.target.value as DeliveryRoute)}><option value="direct">Direct to Makurdi</option><option value="hub">Via Abuja hub</option></select><p className="text-xs text-slate-600">{deliveryRoute === "hub" ? "Abuja receives and confirms the shipment, then dispatches it onward to Makurdi for final receipt." : "The shipment goes straight to Makurdi for receipt."}</p></div>
+            )}
+            {hubBranch && selectedBranch && !hasDeliveryRouteChoice(selectedBranch.name) && (
               <p className="mt-2 rounded-lg bg-blue-50 border border-blue-100 p-2 text-xs text-blue-800">
                 Routed via <strong>{hubBranch.name}</strong> hub, then onward to {selectedBranch.name}. Both branch managers will be notified.
               </p>

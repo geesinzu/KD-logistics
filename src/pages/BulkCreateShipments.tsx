@@ -1,3 +1,4 @@
+import { hasDeliveryRouteChoice, type DeliveryRoute } from "@contracts/shipment-route";
 import { WaitingPackages } from "@/components/departments/WaitingPackages";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -16,6 +17,7 @@ interface ReviewRow {
   name: string;
   city: string;
   isHub: boolean;
+  deliveryRoute?: DeliveryRoute;
   receiverName: string;
   receiverPhone: string;
   priority: Priority;
@@ -88,6 +90,7 @@ export default function BulkCreateShipments() {
         name: b?.name ?? "Unknown",
         city: b?.city ?? "",
         isHub: !!b?.hubBranchId,
+        deliveryRoute: b && hasDeliveryRouteChoice(b.name) ? "direct" : undefined,
         receiverName: prior?.receiverName || "",
         receiverPhone: prior?.receiverPhone || "",
         priority: defaultPriority,
@@ -120,6 +123,7 @@ export default function BulkCreateShipments() {
       description: description || undefined,
       branches: rows.map(r => ({
         destBranchId: r.branchId,
+        deliveryRoute: r.deliveryRoute,
         receiverName: r.receiverName || undefined,
         receiverPhone: r.receiverPhone || undefined,
         priority: r.priority,
@@ -201,11 +205,12 @@ export default function BulkCreateShipments() {
                       <input type="checkbox" checked={reviewSelected.has(r.branchId)} onChange={() => toggleReviewRow(r.branchId)} className="w-4 h-4 accent-[#003B7A]" />
                       <span className="text-sm font-semibold text-[#1E293B]">
                         {r.name}
-                        {r.isHub && <span className="ml-1.5 text-[9px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-full px-1.5 py-0.5">HUB</span>}
+                        {r.isHub && !r.deliveryRoute && <span className="ml-1.5 text-[9px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-full px-1.5 py-0.5">HUB</span>}
                       </span>
                     </label>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${PRIORITY_STYLE[r.priority]}`}>{PRIORITY_LABEL[r.priority]}</span>
                   </div>
+                  {r.deliveryRoute && <div className="mb-3"><Label htmlFor={`route-${r.branchId}`}>Delivery route</Label><select id={`route-${r.branchId}`} className="w-full rounded-md border p-2 bg-white" value={r.deliveryRoute} onChange={e=>updateRow(r.branchId,{deliveryRoute:e.target.value as DeliveryRoute})}><option value="direct">Direct to Makurdi</option><option value="hub">Via Abuja hub</option></select><p className="text-xs text-slate-600 mt-1">{r.deliveryRoute === "hub" ? "Abuja confirms receipt and dispatches onward to Makurdi." : "Delivered straight to Makurdi."}</p></div>}
                   <div className="flex gap-2">
                     <Input value={r.receiverName} onChange={e => updateRow(r.branchId, { receiverName: e.target.value })} placeholder="Receiver name" className="text-xs h-8" />
                     <Input value={r.receiverPhone} onChange={e => updateRow(r.branchId, { receiverPhone: e.target.value })} placeholder="Receiver phone" className="text-xs h-8" />

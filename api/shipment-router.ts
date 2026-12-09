@@ -1,3 +1,4 @@
+import { resolveShipmentHub } from "@contracts/shipment-route";
 import { validatePackagePhotos } from "./lib/package-photos";
 import { externalTransportInput } from "@contracts/external-transport";
 import { getExternalTransport } from "./lib/external-transport";
@@ -241,11 +242,18 @@ function computeDeliveryOutcome(
   return { deliveryOutcome: "late", daysLate };
 }
 
+async function resolveCreationHub(destination: typeof branches.$inferSelect, route: "direct" | "hub" | undefined, db: Pick<ReturnType<typeof getDb>, "select">) {
+  const offices = route === "hub" ? await db.select().from(branches) : [];
+  try { return resolveShipmentHub(destination, route, offices); }
+  catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: (error as Error).message }); }
+}
+
 export const shipmentRouter = createRouter({
   // ── CREATE SHIPMENT (Step 1) ──
   create: shipmentCreatorQuery
     .input(z.object({
       destBranchId: z.number().int().positive(),
+      deliveryRoute: z.enum(["direct", "hub"]).optional(),
       departmentPackageIds: z.array(z.number().int().positive()).max(100).default([]),
       receiverName: z.string().optional(),
       receiverPhone: z.string().optional(),
@@ -262,9 +270,8 @@ export const shipmentRouter = createRouter({
         creatorRole: ctx.user.role,
         originBranchId: 19, // Lagos HQ
         destBranchId: input.destBranchId,
-        // Copied from the branch NOW so a later change to the branch's hub
-        // never rewrites the route of a shipment already in flight.
-        hubBranchId: branch[0]?.hubBranchId ?? null,
+        // Snapshot the chosen route so branch changes cannot reroute this shipment.
+        hubBranchId: await resolveCreationHub(branch[0], input.deliveryRoute, db),
         receiverName: input.receiverName,
         receiverPhone: input.receiverPhone,
         description: input.description,
@@ -322,6 +329,7 @@ export const shipmentRouter = createRouter({
       description: z.string().optional(),
       branches: z.array(z.object({
         destBranchId: z.number().int().positive(),
+        deliveryRoute: z.enum(["direct", "hub"]).optional(),
         departmentPackageIds: z.array(z.number().int().positive()).max(100).default([]),
         receiverName: z.string().optional(),
         receiverPhone: z.string().optional(),
@@ -341,7 +349,7 @@ export const shipmentRouter = createRouter({
           creatorRole: ctx.user.role,
           originBranchId: 19, // Lagos HQ
           destBranchId: b.destBranchId,
-          hubBranchId: branch[0]?.hubBranchId ?? null,
+          hubBranchId: await resolveCreationHub(branch[0], b.deliveryRoute, db),
           receiverName: b.receiverName,
           receiverPhone: b.receiverPhone,
           description: input.description,
