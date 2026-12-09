@@ -10,7 +10,12 @@ import {
 
 export async function correctMakurdiHub(
   db: ReturnType<typeof getDb>,
-  input: { shipmentId: number; expectedStatus: string; confirmed: true },
+  input: {
+    shipmentId: number;
+    expectedStatus: string;
+    confirmed: true;
+    carrierDeliveredToHub?: boolean;
+  },
   actorId: number
 ) {
   if (![780065, 780068].includes(input.shipmentId))
@@ -56,12 +61,22 @@ export async function correctMakurdiHub(
     ];
     const hasDate = (v: unknown) =>
       v != null && !isNaN(new Date(v as string).getTime());
+    // The owner can correct a carrier's delivery destination before either
+    // branch acknowledged receipt. Preserve the carrier's actual arrival time.
+    const carrierAtHub =
+      s.status === "delivered" &&
+      input.carrierDeliveredToHub === true &&
+      s.deliveryReportedBy === "tpl" &&
+      hasDate(s.deliveredAt) &&
+      (s.actualItemCount ?? 0) > 0 &&
+      s.deliveredQty === s.actualItemCount &&
+      s.remainingQty === 0;
     if (
       s.hubBranchId ||
-      !allowed.includes(s.status) ||
-      (s.deliveredQty ?? 0) > 0 ||
+      (!allowed.includes(s.status) && !carrierAtHub) ||
+      (!carrierAtHub &&
+        ((s.deliveredQty ?? 0) > 0 || hasDate(s.deliveredAt))) ||
       [
-        s.deliveredAt,
         s.completedAt,
         s.hubArrivedAt,
         s.hubAcknowledgedAt,
@@ -80,8 +95,9 @@ export async function correctMakurdiHub(
         and(
           eq(trackingEvents.shipmentId, s.id),
           inArray(trackingEvents.eventType, [
-            "tpl_partial_delivery",
-            "tpl_full_delivery",
+            ...(!carrierAtHub
+              ? (["tpl_partial_delivery", "tpl_full_delivery"] as const)
+              : []),
             "delivery_acknowledged",
             "branch_marked_delivered",
             "hub_acknowledged",
@@ -96,39 +112,43 @@ export async function correctMakurdiHub(
         message:
           "Delivery history already exists. Review it before changing the route.",
       });
+    const nextStatus = carrierAtHub ? ("at_hub" as const) : s.status;
     await tx
       .update(shipments)
-      .set({ hubBranchId: hubId })
+      .set({
+        hubBranchId: hubId,
+        ...(carrierAtHub
+          ? { status: nextStatus, hubArrivedAt: s.deliveredAt }
+          : {}),
+      })
       .where(eq(shipments.id, s.id));
-    await tx
-      .insert(trackingEvents)
-      .values({
-        shipmentId: s.id,
-        eventType: "note_added",
-        oldStatus: s.status,
-        newStatus: s.status,
-        notes:
-          "Route corrected by Super Admin: via Abuja hub, then onward to Makurdi. Existing quantities, driver, company, dates and delivery stage retained.",
-        createdBy: actorId,
-        actorRole: "super_admin",
-        actorType: "kedi_user",
-      });
-    await tx
-      .insert(activityLog)
-      .values({
-        userId: actorId,
-        action: "correct_makurdi_hub_route",
-        entityType: "shipment",
-        entityId: s.id,
-        details: {
-          before: { hubBranchId: s.hubBranchId },
-          after: { hubBranchId: hubId },
-          preservedStatus: s.status,
-          reason:
-            "Owner requested Abuja hub routing for shipments 780065 and 780068",
-          confirmed: input.confirmed,
-        },
-      });
+    await tx.insert(trackingEvents).values({
+      shipmentId: s.id,
+      eventType: "note_added",
+      oldStatus: s.status,
+      newStatus: nextStatus,
+      notes: `Route corrected by Super Admin: via Abuja hub, then onward to Makurdi. Existing quantities, driver, company and carrier delivery date retained.${carrierAtHub ? " Carrier delivery was confirmed as arrival at Abuja; Abuja acknowledgement and onward dispatch are pending." : " Delivery stage retained."}`,
+      createdBy: actorId,
+      actorRole: "super_admin",
+      actorType: "kedi_user",
+    });
+    await tx.insert(activityLog).values({
+      userId: actorId,
+      action: "correct_makurdi_hub_route",
+      entityType: "shipment",
+      entityId: s.id,
+      details: {
+        before: { hubBranchId: s.hubBranchId },
+        after: { hubBranchId: hubId },
+        beforeStatus: s.status,
+        afterStatus: nextStatus,
+        carrierDeliveredToHub: carrierAtHub,
+        originalDeliveredAt: s.deliveredAt,
+        reason:
+          "Owner requested Abuja hub routing for shipments 780065 and 780068",
+        confirmed: input.confirmed,
+      },
+    });
     return { success: true };
   });
 }
