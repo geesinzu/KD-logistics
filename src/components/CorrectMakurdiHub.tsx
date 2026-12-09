@@ -33,8 +33,9 @@ export function CorrectMakurdiHub({
           disabled={mutation.isPending}
           onChange={e => setConfirmed(e.target.checked)}
         />
-        I verified that this shipment should go via Abuja and receipt has not
-        yet been recorded.
+        {status === "delivered"
+          ? "I verified the 3PL delivered these items to Abuja, not Makurdi, and neither branch has acknowledged receipt. The shipment will become At hub, awaiting Abuja confirmation."
+          : "I verified that this shipment should go via Abuja and receipt has not yet been recorded."}
       </label>
       {mutation.error && (
         <p role="alert" className="text-sm text-red-700">
@@ -48,6 +49,7 @@ export function CorrectMakurdiHub({
             shipmentId,
             expectedStatus: status,
             confirmed: true,
+            carrierDeliveredToHub: status === "delivered",
           })
         }
       >
