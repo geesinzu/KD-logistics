@@ -26,6 +26,24 @@ describe.skipIf(!url)("shipment route persistence on local MySQL",()=>{
     const [snapshot]=await db.query<RowDataPacket[]>("SELECT hub_branch_id FROM shipments WHERE id IN (?,?) ORDER BY id",[direct.shipmentId,hub.shipmentId]);
     expect(snapshot.map(r=>r.hub_branch_id)).toEqual([null,3]);
   });
+  it("corrects only the requested existing shipments and keeps delivery records",async()=>{
+    await db.query("INSERT INTO shipments(id,created_by,dest_branch_id,status,actual_item_count,delivered_qty,tracking_id) VALUES(780065,1,2,'in_transit_with_3pl',50,0,'LOCAL-CORRECT-1'),(780068,1,2,'completed',50,50,'LOCAL-CORRECT-2')");
+    const input={shipmentId:780065,expectedStatus:"in_transit_with_3pl",confirmed:true as const};
+    const nonSuper=shipmentRouter.createCaller({req:new Request("http://localhost"),resHeaders:new Headers(),user:{id:1,role:"admin",status:"active"}} as TrpcContext);
+    await expect(nonSuper.correctMakurdiHub(input)).rejects.toMatchObject({code:"FORBIDDEN"});
+    await expect(api.correctMakurdiHub({...input,shipmentId:1})).rejects.toMatchObject({code:"BAD_REQUEST"});
+    await expect(api.correctMakurdiHub({...input,expectedStatus:"created"})).rejects.toMatchObject({code:"CONFLICT"});
+    await api.correctMakurdiHub(input);
+    await api.correctMakurdiHub(input);
+    const [corrected]=await db.query<RowDataPacket[]>("SELECT hub_branch_id,status,actual_item_count,delivered_qty FROM shipments WHERE id=780065");
+    expect(corrected[0]).toMatchObject({hub_branch_id:3,status:"in_transit_with_3pl",actual_item_count:50,delivered_qty:0});
+    const [events]=await db.query<RowDataPacket[]>("SELECT COUNT(*) AS n FROM tracking_events WHERE shipment_id=780065");
+    expect(events[0].n).toBe(1);
+    await expect(api.correctMakurdiHub({...input,shipmentId:780068,expectedStatus:"completed"})).rejects.toMatchObject({code:"PRECONDITION_FAILED"});
+    await db.query("UPDATE shipments SET hub_branch_id=NULL WHERE id=780065");
+    await db.query("INSERT INTO tracking_events(shipment_id,event_type) VALUES(780065,'tpl_full_delivery')");
+    await expect(api.correctMakurdiHub(input)).rejects.toMatchObject({code:"PRECONDITION_FAILED"});
+  });
   it("rolls back a bulk batch when Abuja is unavailable",async()=>{
     await db.query("UPDATE branches SET status='inactive' WHERE id=3");
     const [before]=await db.query<RowDataPacket[]>("SELECT COUNT(*) AS n FROM shipments");

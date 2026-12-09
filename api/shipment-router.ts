@@ -1,3 +1,4 @@
+import { correctMakurdiHub } from "./lib/makurdi-hub-correction";
 import { resolveShipmentHub } from "@contracts/shipment-route";
 import { validatePackagePhotos } from "./lib/package-photos";
 import { externalTransportInput } from "@contracts/external-transport";
@@ -249,6 +250,7 @@ async function resolveCreationHub(destination: typeof branches.$inferSelect, rou
 }
 
 export const shipmentRouter = createRouter({
+  correctMakurdiHub: superAdminQuery.input(z.object({shipmentId:z.number().int().positive(),expectedStatus:z.string().min(1),confirmed:z.literal(true)})).mutation(({input,ctx})=>correctMakurdiHub(getDb(),input,ctx.user.id)),
   // ── CREATE SHIPMENT (Step 1) ──
   create: shipmentCreatorQuery
     .input(z.object({

@@ -1,3 +1,4 @@
+import { CorrectMakurdiHub } from "@/components/CorrectMakurdiHub";
 import { PrintLabel } from "@/components/PrintLabel";
 import { ExternalTransport } from "@/components/shipments/ExternalTransport";
 import { PackagePhotoPicker } from "@/components/PackagePhotoPicker";
@@ -416,6 +417,7 @@ export default function ShipmentDetail() {
           </Card>
         )}
 
+        {isSuperAdmin && [780065,780068].includes(shipment.id) && !shipment.hubBranchId && <CorrectMakurdiHub shipmentId={shipment.id} status={shipment.status} />}
         {/* Action Buttons */}
         <div className="flex flex-col gap-2 mb-4">
           {isSuperAdmin && shipment.trackingId && (shipment.actualItemCount ?? 0) > 0 && (
